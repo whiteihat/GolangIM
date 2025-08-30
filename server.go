@@ -59,9 +59,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 	// 创建用户
 	user := NewUser(conn, s)
 
-	s.usersMu.Lock()
-	s.OnlineUsers[user.id] = user
-	s.usersMu.Unlock()
+	user.Online()
 
 	// 启动用户服务
 	user.Start()
@@ -71,10 +69,10 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 func (s *Server) startBroadcaster() {
 	for msg := range s.MsgChan {
-		s.usersMu.Lock()
+		s.usersMu.RLock()
 		for _, user := range s.OnlineUsers {
 			user.SendChan <- msg
 		}
-		s.usersMu.Unlock()
+		s.usersMu.RUnlock()
 	}
 }

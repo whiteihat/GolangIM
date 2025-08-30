@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"io"
 	"net"
 	"sync"
 )
@@ -38,7 +37,9 @@ func (s *Server) Start() {
 	// Close the listener when the server is done
 	defer listener.Close()
 
-	go s.startMsgBroadcaster()
+	// 启动一个 goroutine 来处理消息广播
+	go s.startBroadcaster()
+	// 打印服务器启动信息
 	fmt.Printf("Server started on %s:%d\n", s.Ip, s.Port)
 
 	for {
@@ -55,53 +56,25 @@ func (s *Server) Start() {
 }
 
 func (s *Server) handleConnection(conn net.Conn) {
-	// Handle the connection
-	user := NewUser(conn)
-	user.Start()
+	// 创建用户
+	user := NewUser(conn, s)
 
-	// Register the user
 	s.usersMu.Lock()
-	s.OnlineUsers[user.ID] = user
+	s.OnlineUsers[user.id] = user
 	s.usersMu.Unlock()
 
-	// 广播用户上线消息
-	s.Broadcast(user, " join!\r")
-
-	// 接受客户端发来的消息
-	go func() {
-		buf := make([]byte, 4096)
-		for {
-			n, err := user.Conn.Read(buf)
-			if n == 0 {
-				s.Broadcast(user, " left!\r")
-				return
-			}
-			if err != nil && err != io.EOF {
-				fmt.Println("Error reading from user:", err)
-				return
-			}
-			// 提取消息内容,去除\r\n
-			msg := string(buf[:n-1])
-			s.Broadcast(user, msg)
-		}
-	}()
+	// 启动用户服务
+	user.Start()
 
 	select {}
 }
 
-func (s *Server) startMsgBroadcaster() {
-	for {
-		msg := <-s.MsgChan
+func (s *Server) startBroadcaster() {
+	for msg := range s.MsgChan {
 		s.usersMu.Lock()
 		for _, user := range s.OnlineUsers {
-			user.Chan <- msg
+			user.SendChan <- msg
 		}
 		s.usersMu.Unlock()
 	}
-}
-
-// 广播用户上线消息
-func (s *Server) Broadcast(user *User, msg string) {
-	sendMsg := user.ID + msg
-	s.MsgChan <- sendMsg
 }

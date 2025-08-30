@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"sync"
 )
@@ -12,7 +13,7 @@ type Server struct {
 
 	// 在线用户列表
 	OnlineUsers map[string]*User
-	usersMu  sync.RWMutex
+	usersMu     sync.RWMutex
 
 	// 消息广播的channel
 	MsgChan chan string
@@ -23,7 +24,7 @@ func NewServer(ip string, port int) *Server {
 		Ip:          ip,
 		Port:        port,
 		OnlineUsers: make(map[string]*User),
-		MsgChan: make(chan string),
+		MsgChan:     make(chan string),
 	}
 }
 
@@ -64,7 +65,26 @@ func (s *Server) handleConnection(conn net.Conn) {
 	s.usersMu.Unlock()
 
 	// 广播用户上线消息
-	s.Broadcast(user, "进入了聊天室")
+	s.Broadcast(user, " join!\r")
+
+	// 接受客户端发来的消息
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := user.Conn.Read(buf)
+			if n == 0 {
+				s.Broadcast(user, " left!\r")
+				return
+			}
+			if err != nil && err != io.EOF {
+				fmt.Println("Error reading from user:", err)
+				return
+			}
+			// 提取消息内容,去除\r\n
+			msg := string(buf[:n-1])
+			s.Broadcast(user, msg)
+		}
+	}()
 
 	select {}
 }
